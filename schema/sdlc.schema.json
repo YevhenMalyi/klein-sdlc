@@ -150,6 +150,14 @@
         "pushViaNote": {
           "type": "string"
         },
+        "syncBaseBeforeMerge": {
+          "enum": [
+            "always",
+            "onConflict"
+          ],
+          "default": "onConflict",
+          "description": "When babysit merges the base branch into a PR branch that is behind. onConflict: only on a conflict, when branch protection requires it, or when the PR's CI tests the head alone rather than the pull_request merge ref. always: whenever the branch is behind, and the head must contain the freshly fetched base before it merges."
+        },
         "scopeLabels": {
           "type": "object",
           "description": "PR label -> path prefixes that earn it.",
@@ -169,6 +177,14 @@
         "type": "string"
       },
       "description": "Verification commands, run in order, each to completion, before any commit."
+    },
+    "localGates": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string"
+      },
+      "description": "The fast subset of gates that still runs locally when the gates run on CI (deliver-ticket, babysit and commit-and-pr with --no-local-gates). Each entry is a command from gates, verbatim. Left out or empty, no gate runs locally under that flag."
     },
     "gatesNote": {
       "type": "string"

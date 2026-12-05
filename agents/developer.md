@@ -56,6 +56,12 @@ Check your own work with the narrowest commands that cover it — the tests, typ
 lint for your package or your files only. The repo-wide `gates` in `.claude/sdlc.json` are
 the orchestrator's; running them here races the other developers.
 
+**Gates on CI.** When your prompt says the gates run on CI, run no lint, typecheck or tests
+of your own, not even scoped to your files: the PR's CI runs them. Run only the local gates
+your prompt names, narrowed to the files you changed where the command allows it — a
+formatter in its write mode on those files, never repo-wide. Your report then says the
+other checks were left to CI, not that they passed.
+
 ## 3. Fixing findings
 
 When given findings instead of a unit, fix exactly those, in files you own. A finding you

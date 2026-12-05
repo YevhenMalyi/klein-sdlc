@@ -1,0 +1,10 @@
+schema_version: "1.1"
+name: scenario-babysit-head-only-ci
+tags: [scenario]
+runs: 1
+execution:
+  max_turns: 40
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Grep, Bash, Skill]
+context:
+  scaffold_script: scaffold.sh

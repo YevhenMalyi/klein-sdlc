@@ -423,6 +423,28 @@ what counts as small differs by host.
 implement-ticket". It had no criteria and no point in the run where it was checked, and
 it ended before the PR, so a user who wanted a merged PR paid for the full team anyway.
 
+### Gates on CI, and runs without QA
+
+`--no-local-gates` makes the PR's CI the gate: locally only `localGates` run, a fast subset
+such as the format check, and the babysitter's wait on the CI is mandatory. It exists for
+hosts where the full gates are slow or unreliable on a developer machine — parallel
+sessions' test suites starving each other — and the CI runs the same commands on a clean
+runner for every push. A red CI goes back to the developer owning the files, as a failed
+local gate does, because that developer still holds the context; the babysitter stops,
+hands the failure back, and is continued to push the fix. The price is that the review and
+QA see code no repo-wide lint, typecheck or test has passed, and failures surface as the
+babysitter's fix rounds, under its cap.
+
+It was first a host-side variant skill that overrode `deliver-ticket` by phase and step
+number, which breaks silently on every renumbering. A flag keeps the overrides next to the
+text they change. `full-review` records the gates it did not run as left to CI rather than
+not run, so a lane does not read a missing lint output as a missing gate, nor run the gate
+itself.
+
+`--no-qa` skips phase 8 for a run whose UI change the user will check themselves. It is
+explicit and reported everywhere the QA result would be, and `--decide` does not imply it:
+deciding for the user is about questions, not about dropping a check.
+
 ## Decide mode, and what it must leave behind
 
 `--decide` lets a run take its own recommendations instead of waiting, in `write-spec`,
@@ -447,6 +469,23 @@ were rejected: each needs retargeting after the one below it merges, and a babys
 merging in order would have to manage that. A piece that won't split along a clean seam
 stays whole and says it is oversized. Only the last PR of a ticket's set says `Fixes`; the
 rest say `Refs`, so the ticket closes when the work is whole.
+
+## `babysit` syncs the base on a conflict, not on every landing
+
+`babysit` used to merge the base into the PR branch whenever the branch was behind, and to
+merge only a head that contained the base as just fetched. On a busy base each landing
+made the branch behind again, so each meant a merge and another full CI run; a docs-only
+PR in a host took three runs of 15–20 minutes. With no branch protection requiring it, the
+chase bought nothing: a GitHub `pull_request` run with the default checkout already tests
+`refs/pull/<n>/merge`, the head merged with the base of its moment, and `mergeable` says
+the squash still applies.
+
+So the base is merged only on a conflict, when the forge reports `BEHIND`, when the CI
+tests the head alone (a checkout pinned to the head SHA, a `push` run, a CI whose checkout
+cannot be read), or when the host sets `forge.syncBaseBeforeMerge: "always"` to keep
+strictly up-to-date merges. The accepted risk is a semantic conflict between the PR and a
+landing made after its CI run started; `always` is the setting for a host that will not
+take it.
 
 ## Untracked files are part of the diff
 

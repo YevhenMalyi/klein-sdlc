@@ -17,7 +17,10 @@ Two limits follow from the eval tooling, not from this harness:
   The orchestrator finds them; an agent whose `tools:` lists `mcp__linear__*` — the
   architect, the plan reviewer, the babysitter — cannot. So only paths that reach none of
   those agents are testable here: today, `deliver-ticket`'s `s` profile up to the commit
-  stop.
+  stop — plain (`scenario-deliver-small`), with `--no-local-gates`
+  (`scenario-deliver-ci-gates`) and with `--no-qa` (`scenario-deliver-no-qa`). A Bash
+  grader there sees the session's own commands, full-review's gate step among them; a
+  developer runs its checks inside its own subagent.
 - `/usr/bin/git` (the Xcode shim) is blocked in the sandbox on macOS; runs fall back to
   another git on `PATH`, such as Homebrew's.
 

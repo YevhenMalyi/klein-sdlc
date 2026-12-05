@@ -7,8 +7,8 @@ description: End-to-end workflow for committing branch changes and opening PRs. 
 
 End-to-end workflow for taking work to review-ready PRs on `forge.owner/forge.repo`.
 
-The project manifest — `tracker.*`, `forge.*`, `gates` and `commits.*` below name values
-in it:
+The project manifest — `tracker.*`, `forge.*`, `gates`, `localGates` and `commits.*` below
+name values in it:
 
 !`cat .claude/sdlc.json`
 
@@ -38,13 +38,28 @@ in it:
    skill — see "Modifying the PR template" at the end.
 6. **Run verification before committing**: every command in `gates`, in order. Abort on
    any failure. `gatesNote` says what each gate carries — never report a command as
-   passing that wasn't run, and never lower a threshold to get green.
+   passing that wasn't run, and never lower a threshold to get green. Under
+   `--no-local-gates`, `localGates` only — see § Gates on CI.
 7. **Push the way `forge.pushVia` says** — here local git, for the reason in
    `forge.pushViaNote`. The MCP is still how the PR itself is opened and labelled.
 8. **No local-file references in PR bodies.** Nothing under `.claude/docs/`,
    `.claude/plans/`, `*.local.md`, or `/tmp` — the reviewer sees only the merged branch.
    Inline the relevant excerpt instead of linking out.
 9. **Never force-push a branch with an open PR** without saying so first.
+
+## Gates on CI (`--no-local-gates`)
+
+Passed by `deliver-ticket` under the same flag, or asked for in plain words ("gates on
+CI", "don't run the gates locally"). The PR's CI is the gate, and only the commands in
+`localGates` run here — none when the manifest has no `localGates`:
+
+- **Hard rule 6 and Phase 2 step 4** run `localGates` instead of `gates`, still with the
+  stash around them when other branches' work is in the tree. A failing local gate that
+  has a write mode (a formatter) is fixed with that write mode on the files it names, never
+  repo-wide.
+- **The PR body's verification line** lists each local gate as run locally, with its
+  result, and every other command in `gates` as run by the PR's CI only, not yet passed.
+- **The Phase 5 report** says the gates ran on CI only.
 
 ---
 
@@ -206,8 +221,10 @@ PRs.** Edit this block to change the format.
 #### How should this be tested?
 
 - The verification commands that were run — the `gates` list. State the actual result — never claim a command passed
-  that wasn't run, and say plainly when one wasn't.
+  that wasn't run, and say plainly when one wasn't. Under `--no-local-gates`, the local
+  ones with their results, and the rest as run by this PR's CI only.
 - Manual scenarios with expected outcomes, step by step from a freshly started dev server.
+  When the caller says manual QA was skipped at the user's request, say that here too.
 - Tests: say what the suite covers for this change, or say plainly that the change is
   outside what is covered. Where the host's convention is dedicated testing passes rather
   than tests alongside features, "no new tests" is usually the correct answer and should
