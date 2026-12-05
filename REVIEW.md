@@ -171,8 +171,9 @@ and it is not restated here.
 
 - If a check on that list would have caught the finding, run the lint gate from `gates`
   instead. Either it is already caught, or the config has a gap — **and the gap is the
-  finding**. When the caller left lint to CI, don't run it: the finding is not reported,
-  and the CI check catches it or shows the gap.
+  finding**. When the caller left lint to CI, don't run it, and don't drop the finding
+  either: a green CI lint would hide a config gap. Report it at its usual bit, noting that
+  lint was left to CI and may already catch it.
 - Formatter output is never a finding. Formatting in a file the formatter ignores is
   `(if-minor)` at most.
 

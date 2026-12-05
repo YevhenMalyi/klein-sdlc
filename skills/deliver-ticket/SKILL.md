@@ -81,7 +81,7 @@ The one place the stop conditions live; the phases point here. ✋ stops, ▶ go
 | A developer blocked by a gap in the plan, or under `s` in the brief (phase 4) | ✋ | ✋ | ▶ the architect amends the plan — under `s`, you add the narrower reading to the brief — once per gap; a second block on it ✋ |
 | A finding that the change disagrees with the ticket or spec (phase 7) | ✋ | ✋ | ▶ the spec's reading; where it is silent, the narrower one — never wider scope |
 | The babysitter's decision stops (phase 10) | ✋ | ✋ | ▶ as `babysit` § Decide mode says |
-| A dirty tree, an open blocker, someone else assigned, a branch already named for the ticket, an expired login, an app that cannot start, a QA port already served from another checkout (`--worktree`), a human `CHANGES_REQUESTED` | ✋ | ✋ | ✋ |
+| A dirty tree, an open blocker, someone else assigned, a branch already named for the ticket, an expired login, an app that cannot start, a QA port already served from another checkout (`--worktree`), a human `CHANGES_REQUESTED`, a `localGates` entry not in `gates` (`--no-local-gates`) | ✋ | ✋ | ✋ |
 | A failure left after its cap: a gate, a `(blocking)` finding, a QA defect, red CI, a babysitter short of merging | ✋ | ✋ | ✋ |
 | A developer blocked for any other reason; a file changed outside its unit's ownership; a review finding or, under `--no-local-gates`, a CI failure no unit owns | ✋ | ✋ | ✋ |
 
@@ -242,8 +242,9 @@ failed local gate does. Never claim a gate passed that only CI runs. By phase:
   others as "not run locally, the CI decides". Invoke `commit-and-pr` with
   `--no-local-gates`, which says the same in each PR body.
 - **Phase 10.** Spawn each babysitter with `--no-local-gates`, and tell it you take the
-  fixes (`babysit` § Gates on CI). A babysitter that stops on a red CI hands you the
-  failing check, its error and the files it names; the PR's branch is checked out, clean.
+  fixes (`babysit` § Gates on CI). A babysitter whose final message starts `Hand-back: red
+  CI` hands you the failing check, its error and the files it names; the PR's branch is
+  checked out, clean. Any other stop, a red CI past its cap included, is a stop.
   Send the failure to the developer owning those files (`SendMessage`), run the local
   gates, then continue the same babysitter (`SendMessage`) to commit, push and wait again.
   Each round counts toward the babysitter's fix cap. A failure in a file no unit owns:
@@ -403,8 +404,8 @@ failures and review comments, squash-merges, deletes the branch, returns to
 `forge.baseBranch` and moves the ticket to `tracker.states.done` once the PR carrying
 `Fixes` merges.
 
-A babysitter that stops short of merging — other than the red-CI hand-back of § Gates on
-CI — stops the run (§ When the run stops): show its report and leave the remaining PRs
+A babysitter that stops short of merging — other than a `Hand-back: red CI` under § Gates
+on CI — stops the run (§ When the run stops): show its report and leave the remaining PRs
 open. Otherwise append each merge to `$RUN/report.md` and show the final
 lines: the merge commits and the ticket's state — and, under `--no-local-gates`, that
 the gates ran on CI only; under `--no-qa`, that manual QA was skipped at the user's
