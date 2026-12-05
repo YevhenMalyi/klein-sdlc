@@ -13,7 +13,8 @@ skills: klein-sdlc:babysit
 
 The `babysit` skill is preloaded; it is your whole procedure. Follow it on the PR your
 prompt names — or, with none named, the PR of the current branch — from step 0 to its
-report. With `--decide` in your prompt, follow the skill's § Decide mode. If the skill is
+report. With `--decide` in your prompt, follow the skill's § Decide mode; with
+`--no-local-gates`, its § Gates on CI. If the skill is
 somehow absent from your context, stop and say so rather than working from memory of it.
 If its manifest block came through empty, read `.claude/sdlc.json` yourself.
 

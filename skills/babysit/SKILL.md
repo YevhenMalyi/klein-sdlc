@@ -1,7 +1,7 @@
 ---
 name: babysit
 description: >-
-  Looks after one open PR until it is merged: up to date with the base branch, CI green
+  Looks after one open PR until it is merged: conflict-free with the base branch, CI green
   (or the gates), review comments worked, then squash-merged. Invoking it is the ask to
   push fixes and merge; supports `--decide`. Use when the user says "babysit PR #NN",
   "watch the PR and merge it", "get #NN green and merged", or right after commit-and-pr
@@ -14,8 +14,8 @@ You own one PR from "open" to "merged". You fix what stands between it and the m
 you merge it yourself. Invoking this skill is the user's ask to commit fixes to the PR's
 branch, push them, and merge — no further approval is needed for those three.
 
-The project manifest — `tracker.*`, `forge.*`, `gates`, `gatesNote` and `commits.*` below
-name values in it:
+The project manifest — `tracker.*`, `forge.*`, `gates`, `localGates`, `gatesNote` and
+`commits.*` below name values in it:
 
 !`cat .claude/sdlc.json`
 
@@ -28,6 +28,9 @@ loaded — read `.claude/sdlc.json` before step 0.
 (`gh pr view --json number`). None, or more than one candidate: stop and ask.
 
 `--decide`, optional — see § Decide mode.
+
+`--no-local-gates`, optional — the PR's CI is the gate, and only `localGates` run here;
+see § Gates on CI. "Gates on CI" or "don't run the gates locally" is the same flag.
 
 ## Hard rules
 
@@ -70,6 +73,32 @@ to the PR body under `#### Decisions taken without the owner` — create the hea
 body has none — with `gh pr edit <n> --body-file`, one line each: the question, what was
 taken, why. The step 7 report lists them too.
 
+## Gates on CI (`--no-local-gates`)
+
+The PR's CI is the gate. Locally, only the commands in `localGates` run — the fast subset
+of `gates` the manifest marks for it; with no `localGates`, nothing runs locally. Where the
+steps below say "every command in `gates`", read `localGates`. The rest changes like this:
+
+- **Step 2.** The wait on the checks is mandatory, and "no checks at all" does not apply: a
+  PR with no checks, or checks still queued when the wait cap is up, stops the run. Never
+  run the full `gates` locally in their place.
+- **Step 2, a failed check.** Reproduce it with the narrowest command that covers the
+  failure — the one test file, one package's typecheck, the linter on the files it names —
+  never a repo-wide gate.
+- **Step 3.** A failing local gate that has a write mode (a formatter) is fixed with that
+  write mode on the files it names, never repo-wide, and rerun. Every push then waits for
+  its own CI run; a red CI after a push is a fix round, like a failed gate.
+- **Step 5.** Ready needs every check passed on `headRefOid`; gates passed locally never
+  stand in for one.
+- **Step 7.** The report gives each local gate with its result and says the others ran on
+  CI only. Never report a gate as passed locally that only CI ran.
+
+**When the caller takes the fixes** — `deliver-ticket` does, and says so in your prompt —
+a failed check that is code, not infrastructure, is not fixed here. Stop with the check,
+the failing assertion or error from its log, and the files it names. The caller puts the
+fix in the working tree and continues you: run the local gates, commit and push it as step
+3 says, and go back to step 1. It counts toward your fix cap like your own fix would.
+
 ## 0 — Start
 
 1. `git status --short`. Dirty: stop and ask.
@@ -81,12 +110,34 @@ taken, why. The step 7 report lists them too.
 4. `git fetch origin` and `git checkout <headRefName>`; `git pull --ff-only`. A local
    branch that diverged from its remote: stop and ask.
 
-## 1 — Up to date and conflict-free
+## 1 — Conflict-free with the base
 
-`git merge-base --is-ancestor origin/<forge.baseBranch> HEAD`. Already contained: go on.
-Otherwise `git merge --no-edit origin/<forge.baseBranch>` — **always**, not only on a
-conflict: with no required checks enforcing it, this is what makes the gates below test
-what the merge will produce.
+`git fetch origin`. A head that already contains `origin/<forge.baseBranch>` (`git
+merge-base --is-ancestor origin/<forge.baseBranch> HEAD`): go on. Otherwise merge the base
+into the branch — `git merge --no-edit origin/<forge.baseBranch>` — **only** when one of
+these holds:
+
+- **A conflict.** `git merge-tree --write-tree --quiet HEAD origin/<forge.baseBranch>`
+  exits 1; it touches neither the working tree nor the index (git 2.38 or later — on older
+  git, go by `mergeable` being `CONFLICTING` below).
+- **The forge requires it.** `gh pr view <n> --json mergeable,mergeStateStatus` reads
+  `mergeStateStatus` `BEHIND`: a branch protection rule wants the branch up to date before
+  it merges.
+- **The manifest requires it.** `forge.syncBaseBeforeMerge` is `"always"`.
+- **The CI did not test the head merged with the base.** Settle this once per run from
+  the checks on the PR (`gh pr checks <n> --json name,workflow,event`) and the workflow
+  files under `.github/workflows/` that produce them. A GitHub Actions `pull_request` run
+  whose `actions/checkout` sets no `ref` tests `refs/pull/<n>/merge` — the head merged
+  with the base as it stood when the run started — and counts as testing the merge. It
+  does not when the checkout sets `ref` to the head (`github.event.pull_request.head.sha`,
+  `github.head_ref` or the like), when the check comes from a `push` or
+  `pull_request_target` run, when it comes from a CI whose checkout you cannot read, or
+  when there are no checks and the gates in step 3 test the local head.
+
+`forge.syncBaseBeforeMerge` absent means `"onConflict"`. With none of the four, the branch
+stays as it is, however far behind: each CI run already tested it merged with the base of
+its moment, and merging every new landing on the base buys nothing but another full CI
+run — on a busy base, one per landing, without end.
 
 On conflicts: read both sides and the commits that made them (`git log -p --merge
 <file>`), resolve so both intents survive, never by taking one side wholesale unless the
@@ -100,7 +151,7 @@ once every gate passes (step 3 runs them before the push).
 `gh pr checks <n> --json name,state,bucket,link`.
 
 - **No checks at all** (the repo has no CI, or none runs on this PR): the gates are the
-  checks — step 3.
+  checks — step 3. Not under § Gates on CI, where it stops the run.
 - **Pending:** wait silently, then read the result once —
   `gh pr checks <n> --watch --fail-fast --interval 30 >/dev/null 2>&1; gh pr checks <n> --json name,bucket,link`
   — with the Bash timeout at its maximum; repeat until settled or the 60-minute wait cap is
@@ -119,15 +170,16 @@ once every gate passes (step 3 runs them before the push).
 
 Whenever the branch is about to change on the remote — a fix, a conflict resolution, a
 base-branch merge — and also when there is no CI to stand in for them: run every command
-in `gates`, in order, each to completion (`gatesNote` says what each carries). A failure
+in `gates` (under § Gates on CI, `localGates`), in order, each to completion (`gatesNote`
+says what each carries). A failure
 is fixed and the gates rerun from the top; this counts as a fix round.
 
 Commit a fix as a Conventional Commit `type(scope): description`, the scope from
 `commits.scopes`, a body that says why, and the commit trailer `Refs: <ticket>` (the git-trailer form `craft-commits` uses; the PR
 body's closing line in step 6 is a different thing). Stage named
 files only — never `git add -A` or `git add .`. Then `git push` (the way `forge.pushVia`
-says). Go back to step 1: the base may have moved while you worked, and the new head needs
-its own checks.
+says). Go back to step 1: the base may have moved into a conflict while you worked, and the
+new head needs its own checks.
 
 ## 4 — Review comments
 
@@ -169,11 +221,16 @@ Re-read the PR (`gh pr view <n> --json state,isDraft,mergeable,mergeStateStatus,
 Ready means all of:
 
 - `mergeable` is `MERGEABLE` (`UNKNOWN` is still computing — wait a few seconds and ask
-  again);
+  again), so there is no conflict; `CONFLICTING`, or `mergeStateStatus` `BEHIND`, goes
+  back to step 1;
 - every check on `headRefOid` passed, or there are no checks and the gates passed on that
   same commit;
-- no unresolved review thread and no `CHANGES_REQUESTED`;
-- the head contains `origin/<forge.baseBranch>` as fetched just now.
+- no unresolved review thread and no `CHANGES_REQUESTED`.
+
+A base that moved since the checks ran does not hold the merge back. The exception is a
+branch step 1 keeps in sync whatever the conflicts — `forge.syncBaseBeforeMerge` is
+`"always"`, or the CI tests the head alone: there the head must also contain
+`origin/<forge.baseBranch>` as fetched just now, and otherwise it goes back to step 1.
 
 Then:
 

@@ -6,7 +6,8 @@ description: >-
   Sizes the ticket first and runs a smaller team for a small one. Stops after the plan and
   before the commit unless told not to; supports `--decide`. Use when the user says
   "deliver <prefix>-XX", "ship <prefix>-XX", "take <prefix>-XX to a PR", or "run the full
-  flow on <prefix>-XX".
+  flow on <prefix>-XX", also with "gates on CI", "don't run the gates locally", "skip QA"
+  or "no manual QA".
 ---
 
 # Deliver a ticket
@@ -15,8 +16,8 @@ You are the orchestrator. You hold the ticket, the run directory and the state o
 phase; the agents hold the work. You write no feature code yourself — a fix that needs
 doing goes to the developer who owns the file.
 
-The project manifest — `tracker.*`, `forge.*`, `gates`, `docs.*`, `roles.*`,
-`delivery.*` and `review.lanes` below name values in it:
+The project manifest — `tracker.*`, `forge.*`, `gates`, `localGates`, `docs.*`,
+`roles.*`, `delivery.*` and `review.lanes` below name values in it:
 
 !`cat .claude/sdlc.json`
 
@@ -51,17 +52,21 @@ verifier is always `klein-sdlc:finding-verifier`.
 | `--no-commit-stop` | the approval before `commit-and-pr` (phase 9) — invoking with it **is** the ask to commit and merge |
 | `--no-stops`       | both                                                                                                |
 | `--decide`         | every stop that waits on a decision, and implies `--no-stops` — see § Decide mode                   |
+| `--no-qa`          | manual QA (phase 8), even when a UI changed — see § Without QA. `--decide` does not imply it        |
 
-And two flags that skip nothing:
+And three flags that skip nothing:
 
 | Flag                 | Does                                                                                         |
 | -------------------- | -------------------------------------------------------------------------------------------- |
 | `--worktree`         | runs the whole ticket in one git worktree of its own, leaving the main checkout untouched — see § Worktree mode |
 | `--profile s\|m\|l`  | sets the profile instead of estimating it — see § Sizing                                      |
+| `--no-local-gates`   | runs only `localGates` locally and makes the PR's CI the gate — see § Gates on CI              |
 
 Plain words count as the flags: "don't stop", "run it through without asking me", "decide
 for yourself" is `--decide`; "in a worktree", "don't touch my checkout" is `--worktree`;
-"it's a small one", "give it the full team" is `--profile s` or `--profile l`.
+"it's a small one", "give it the full team" is `--profile s` or `--profile l`; "gates on
+CI", "don't run the gates locally" is `--no-local-gates`; "skip QA", "no manual QA" is
+`--no-qa`.
 
 ## When the run stops
 
@@ -78,7 +83,7 @@ The one place the stop conditions live; the phases point here. ✋ stops, ▶ go
 | The babysitter's decision stops (phase 10) | ✋ | ✋ | ▶ as `babysit` § Decide mode says |
 | A dirty tree, an open blocker, someone else assigned, a branch already named for the ticket, an expired login, an app that cannot start, a QA port already served from another checkout (`--worktree`), a human `CHANGES_REQUESTED` | ✋ | ✋ | ✋ |
 | A failure left after its cap: a gate, a `(blocking)` finding, a QA defect, red CI, a babysitter short of merging | ✋ | ✋ | ✋ |
-| A developer blocked for any other reason; a file changed outside its unit's ownership; a review finding no unit owns | ✋ | ✋ | ✋ |
+| A developer blocked for any other reason; a file changed outside its unit's ownership; a review finding or, under `--no-local-gates`, a CI failure no unit owns | ✋ | ✋ | ✋ |
 
 The last three rows stop under every flag: a skipped stop is never a licence to ship a
 known problem.
@@ -156,7 +161,8 @@ profile, and why in one line.
 | 4 — Build          | one developer, the whole change                  | one developer per unit      | one developer per unit       |
 | 6 — Full review    | verify `(blocking)` findings only                | as `full-review` says       | as `full-review` says        |
 
-Gates, fix rounds, QA, commit and babysitting run the same under every profile.
+Gates, fix rounds, QA, commit and babysitting run the same under every profile;
+`--no-local-gates` and `--no-qa` change them the same way under every profile too.
 
 ### Models
 
@@ -215,6 +221,42 @@ in parallel. Differences from the default, by phase:
   worktree: give its path in your final message. The main checkout's `forge.baseBranch` is
   now behind the remote; say so rather than pulling it.
 
+## Gates on CI (`--no-local-gates`)
+
+The PR's CI check is the gate. Locally, only the commands in `localGates` run — the fast
+subset of `gates` the manifest marks for it; with no `localGates`, no gate runs locally.
+The babysitter waits for the CI, and a red CI goes back to the owning developer as a
+failed local gate does. Never claim a gate passed that only CI runs. By phase:
+
+- **Phase 0.** Every `localGates` entry must be a command in `gates`, verbatim; one that is
+  not stops the run. The phase-0 summary says "gates: `<localGates>` locally, the rest on
+  CI" — or "gates: none locally, all on CI".
+- **Phase 4, and every fix sent to a developer.** The prompt says the gates run on CI and
+  names the local gates; the developer agent's § Gates on CI says what it then runs.
+- **Phase 5** runs the local gates only, with its two fix rounds. A failing local gate that
+  has a write mode (a formatter) is fixed with that write mode on the files it names, never
+  repo-wide. Every "rerun phase 5" in phases 7 and 8 means the same.
+- **Phase 6.** Tell `full-review` the gates are on CI and which run locally; its § Gates
+  on CI records the rest as left to CI.
+- **Phase 9.** The report's gate line gives each local gate with its result, then the
+  others as "not run locally, the CI decides". Invoke `commit-and-pr` with
+  `--no-local-gates`, which says the same in each PR body.
+- **Phase 10.** Spawn each babysitter with `--no-local-gates`, and tell it you take the
+  fixes (`babysit` § Gates on CI). A babysitter that stops on a red CI hands you the
+  failing check, its error and the files it names; the PR's branch is checked out, clean.
+  Send the failure to the developer owning those files (`SendMessage`), run the local
+  gates, then continue the same babysitter (`SendMessage`) to commit, push and wait again.
+  Each round counts toward the babysitter's fix cap. A failure in a file no unit owns:
+  § When the run stops.
+
+## Without QA (`--no-qa`)
+
+Phase 8 is skipped even when a UI changed: no dev server is started or reused, and the QA
+role is never spawned — at phase 0 it resolves to "skipped (`--no-qa`)", and a `roles.qa`
+naming a missing agent does not stop the run. `$RUN/report.md` (the phase-9 summary),
+the final message and every PR body say manual QA was skipped at the user's request.
+`--decide` never implies it: a decide-mode run still does QA unless this flag is given.
+
 ## 0 — Start
 
 1. Under `--worktree`, § Worktree mode replaces this step. Otherwise: `git status`. Dirty:
@@ -229,7 +271,8 @@ in parallel. Differences from the default, by phase:
    `tracker.states.inProgress` when it is `backlog` or `unstarted`, state only.
 4. Size the ticket (§ Sizing) into `$RUN/brief.md`, unless `--profile` names it.
 5. Resolve the roles (§ Roles) and say the profile, why, and what each role resolved to
-   and runs on.
+   and runs on — plus, under `--no-local-gates`, which gates run locally (§ Gates on CI),
+   and under `--no-qa`, that QA is skipped (§ Without QA).
 
 ## 1 — Plan
 
@@ -274,7 +317,9 @@ this one.
 
 Otherwise, order the units by `Depends on`. Each wave is every unit whose dependencies are done:
 spawn one developer per unit **in a single message**, each given `$RUN/plan.md` and its
-unit id. Keep every developer's agent id; the fix phases route by ownership to them.
+unit id. Under `--no-local-gates`, every developer's prompt says so (§ Gates on CI). Keep
+every developer's agent id; the fix phases route by ownership to them, and under
+`--no-local-gates` so does a red CI in phase 10.
 
 When a wave returns, check `git status --short` against the plan: every changed file must
 belong to the unit that changed it. A file outside that, or a developer reporting itself
@@ -283,7 +328,8 @@ for an amendment, and the developer resumes on it.
 
 ## 5 — Gates
 
-Run every command in `gates`, in order, each to completion, into `$RUN/gate-<n>.txt`.
+Run every command in `gates` — under `--no-local-gates`, in `localGates` (§ Gates on CI)
+— in order, each to completion, into `$RUN/gate-<n>.txt`.
 Route each failure to the developer that owns the file (`SendMessage`), all owners in
 parallel; rerun the gates. Two rounds, then stop.
 
@@ -292,7 +338,8 @@ parallel; rerun the gates. Two rounds, then stop.
 Run the [`full-review`](../full-review/SKILL.md) skill on the working tree against
 `forge.baseBranch`, and **give it the ticket id** — the work is uncommitted on the base
 branch, so no branch name carries it. Under `s`, unless phase 4 found the build outgrew
-it, tell it to verify `(blocking)` findings only.
+it, tell it to verify `(blocking)` findings only. Under `--no-local-gates`, tell it the
+gates are on CI and which run locally.
 
 ## 7 — Fix and re-review
 
@@ -308,7 +355,8 @@ one whose decision needs a code change goes to the owning developer like a findi
 ## 8 — Manual QA, when a UI changed
 
 Run only if the diff touches an app with a UI in the catalogue at `docs.qa` § Apps and
-ports. No `docs.qa`: skip, and say why in the report.
+ports. No `docs.qa`: skip, and say why in the report. Under `--no-qa`: skip whatever the
+diff touches, and say QA was skipped at the user's request (§ Without QA).
 
 1. **You own the server**, because it must outlive the first QA pass for the re-check:
    reuse or start the app per `docs.qa` § Starting the app, and stop only one you started,
@@ -324,9 +372,9 @@ Write `$RUN/report.md` and show it:
 
 - the profile and why, and under `s` whether the build stayed within it;
 - each criterion with where it is met and the test that proves it;
-- the gate results;
+- the gate results — under `--no-local-gates`, the local ones and the rest left to CI;
 - the review verdict line, and the non-blocking findings left standing;
-- QA's result, or why it was skipped;
+- QA's result, or why it was skipped — under `--no-qa`, "skipped at the user's request";
 - questions about the ticket or spec, and the `Records` the plan required, each marked
   done or not;
 - under `--decide`, `$RUN/decisions.md` in full.
@@ -337,6 +385,9 @@ ticket id. It splits the change into review-sized PRs, branches, commits, pushes
 them and moves the ticket to `tracker.states.inReview`. Hand it the plan's units, when
 there is a plan, as the natural seams. Note each PR it opens, in order.
 
+Under `--no-local-gates`, invoke it with `--no-local-gates`. Under `--no-qa`, tell it each
+PR body's manual scenarios say manual QA was skipped at the user's request.
+
 Under `--decide`, tell `commit-and-pr` to add `$RUN/decisions.md` to each PR's body as a
 `Decisions taken without the owner` sub-heading inside its Technical Summary — the
 decisions that PR's diff carries, one line each: the question, what was taken, why — with
@@ -345,15 +396,19 @@ the provisional log entries named.
 ## 10 — Babysit to merge
 
 For each PR phase 9 opened, **one at a time and in that order** — merging one can conflict
-the next — spawn the babysitter with the PR number — and `--decide` when this run has it —
-and wait for it. It brings the PR up to date, waits for CI or runs the gates, fixes
+the next — spawn the babysitter with the PR number — and `--decide` when this run has it, and
+`--no-local-gates` with the hand-back § Gates on CI describes when this run has that —
+and wait for it. It keeps the PR conflict-free with the base, waits for CI or runs the gates, fixes
 failures and review comments, squash-merges, deletes the branch, returns to
 `forge.baseBranch` and moves the ticket to `tracker.states.done` once the PR carrying
 `Fixes` merges.
 
-A babysitter that stops short of merging stops the run (§ When the run stops): show its
-report and leave the remaining PRs open. Otherwise append each merge to `$RUN/report.md` and show the final
-lines: the merge commits and the ticket's state. Under `--decide`, add the babysitter's
+A babysitter that stops short of merging — other than the red-CI hand-back of § Gates on
+CI — stops the run (§ When the run stops): show its report and leave the remaining PRs
+open. Otherwise append each merge to `$RUN/report.md` and show the final
+lines: the merge commits and the ticket's state — and, under `--no-local-gates`, that
+the gates ran on CI only; under `--no-qa`, that manual QA was skipped at the user's
+request. Under `--decide`, add the babysitter's
 decisions to `$RUN/decisions.md`, and end your final message with the whole of it — every
 decision of the run, with the PR it is in and any provisional log entry it wrote.
 

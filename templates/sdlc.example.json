@@ -33,6 +33,7 @@
     "noIssueTag": "[NO-ISSUE]",
     "pushVia": "local-git",
     "pushViaNote": "The MCP token cannot create refs; open and label the PR through the MCP, push with git.",
+    "syncBaseBeforeMerge": "onConflict",
     "scopeLabels": {
       "web": ["apps/web/"],
       "api": ["apps/api/"],
@@ -41,7 +42,8 @@
     }
   },
   "gates": ["npm run format:check", "npm run lint", "npm run typecheck", "npm test"],
-  "gatesNote": "Repo-wide and sequential. lint uses --max-warnings=0; test enforces the coverage threshold.",
+  "localGates": ["npm run format:check"],
+  "gatesNote": "Repo-wide and sequential. lint uses --max-warnings=0; test enforces the coverage threshold. localGates is what still runs locally when the gates run on CI.",
   "commits": {
     "scopes": {
       "web": "apps/web",

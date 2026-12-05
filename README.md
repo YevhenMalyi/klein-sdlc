@@ -24,7 +24,7 @@ reason the plugin can be reused.
 | `skills/whats-next`                       | Read the board and the open PRs, propose the next coherent batch of work                       |
 | `skills/implement-ticket`                 | Pick up a ticket by number and implement it on the base branch, without branching             |
 | `skills/deliver-ticket`                   | Take a ticket from its number to merged PRs through an agent team: plan, plan review, parallel build, full review, QA, commit, babysit |
-| `skills/babysit`                          | Look after one open PR until it is merged: up to date, green, review comments worked, squash-merged |
+| `skills/babysit`                          | Look after one open PR until it is merged: conflict-free, green, review comments worked, squash-merged |
 | `skills/craft-commits`                    | Regroup branch changes into conventional commits, one concern per commit                       |
 | `skills/commit-and-pr`                    | Split the work into review-sized PRs, Claude docs apart from code; branch, verify, commit, push, open each with tracker wiring and labels |
 | `skills/full-review`                      | Run the host's review lanes in parallel, verify every finding, merge one report, log the gaps  |
@@ -113,6 +113,13 @@ Optional, because the plugin carries a working default:
 - **How `deliver-ticket` sizes a ticket**, under `delivery` in the manifest — the file and
   line limits of the `s` and `m` profiles, the `riskPaths` that never run as `s`, and the
   model each role runs on per profile. Without it, the defaults in the schema apply.
+- **Which gates still run locally when the gates run on CI**, as `localGates` — the fast
+  subset of `gates` that `deliver-ticket`, `commit-and-pr` and `babysit` run under
+  `--no-local-gates`. Without it, that flag runs no gate locally.
+- **When `babysit` brings a PR branch up to date**, as `forge.syncBaseBeforeMerge`.
+  `onConflict`, the default, merges the base only on a conflict, when branch protection
+  requires it, or when the CI tests the PR's head rather than its merge ref; `always`
+  merges it whenever the branch is behind.
 
 **Nothing the plugin needs lives in the host's tracker.** The tracker holds specs, stories,
 tasks and bugs — the work. How that work is tracked is `TRACKING.md`, and why the plugin is
@@ -162,24 +169,25 @@ Three tiers, cheapest first. `npm install` once for the two free ones.
 | :--- | :--- | :--- | :--- |
 | Scripts and schema | `npm test` and `npm run test:schema` | The board scripts fail loudly without a manifest or a key; every manifest we ship validates against `schema/sdlc.schema.json` | free |
 | Trigger | `npm run eval:trigger` | Each skill fires on a natural prompt for it, no other skill steals the prompt, and three non-workflow prompts fire nothing. One run per case, no baseline arm | about $1 |
-| Scenario | `npm run eval:scenario` | `full-review` on a fixture host with three planted defects, one in a new untracked file: the lane the fixture's manifest declares (`klein-sdlc:basic-reviewer`, since an eval loads nothing from the fixture's `.claude/agents/`) and the verifier are spawned by name, all three defects are reported as `(blocking)`, and the report accounts for verification | about $1–2 |
+| Scenario | `npm run eval:scenario` | `full-review` on a fixture host with three planted defects, one in a new untracked file: the lane the fixture's manifest declares (`klein-sdlc:basic-reviewer`, since an eval loads nothing from the fixture's `.claude/agents/`) and the verifier are spawned by name, all three defects are reported as `(blocking)`, and the report accounts for verification. Three `babysit` dry runs on an offline repo whose PR branch is behind a clean base: it leaves the branch alone when the CI tests the merge ref, and merges the base when the CI tests the head alone or the manifest says `always` | about $2–3 |
 
 Cases live under `evals/`, one directory each: `prompt.md` plus `graders/`, and for the
 scenario a `case.yaml`, a `scaffold.sh` that builds the fixture repo in the run directory,
-and the fixture itself under `fixture/`. Results land in `evals/results/`, which is ignored.
+and the fixture itself under `fixture/`; the `babysit` cases share one builder,
+`evals/_shared/babysit-fixture.sh`. Results land in `evals/results/`, which is ignored.
 
 CI runs the free tier only. The eval tiers spawn real Claude sessions: locally they run
 on your subscription through your own login, but in CI the runner accepts only an API key,
 billed per token, so they stay local by design. Run the trigger tier after editing any
-skill's description, and the scenario tier after touching `full-review`, a lane, the
+skill's description, the scenario tier after touching `babysit`, `full-review`, a lane, the
 verifier or `REVIEW.md`. A single failing grader fails the run.
 
 ## Releasing a change
 
 An installed copy stays at the version in `.claude-plugin/plugin.json` until that number
 changes; `claude plugin update` reports "already at the latest version" otherwise, whatever
-`main` holds. So every change that should reach a host ends with a version bump in the same
-PR, and hosts pick it up with:
+`main` holds. So every change that should reach a host ends with a version bump and an
+entry in [`CHANGELOG.md`](CHANGELOG.md) in the same PR, and hosts pick it up with:
 
 ```bash
 claude plugin update klein-sdlc@klein-sdlc

@@ -27,8 +27,8 @@ This skill does four things the lanes cannot do for themselves: resolve the targ
 verify every finding in fresh context, merge what survives, and persist gap findings to the
 ledger. Rationale: [`design-notes.md`](${CLAUDE_PLUGIN_ROOT}/docs/design-notes.md).
 
-The project manifest — `gates`, `docs.reviewCatalogues` and `review.lanes` below name
-values in it:
+The project manifest — `gates`, `localGates`, `docs.reviewCatalogues` and `review.lanes`
+below name values in it:
 
 !`cat .claude/sdlc.json`
 
@@ -87,6 +87,13 @@ Run the lint and typecheck commands from `gates` — the ones whose output a lan
 each into its own file under `$RUN`, and note each exit status. Unfiltered: one repo-wide
 run is cheaper than one per workspace, and between them the lanes cover everything.
 Sequential, not `&&`: a failing lint must not skip the typecheck.
+
+**Gates on CI.** When the caller says the gates run on CI (`deliver-ticket
+--no-local-gates` does), run only those of the two that are also in `localGates`. Each
+other one is **left to CI**, not "not run": write `left to CI — the PR's check runs it`
+into its file under `$RUN`, give the lane that status in place of an exit status, and say
+in the report's opening line which gates were left to CI. A lane reads that as no gate
+output, not as a clean one.
 
 ## 3. Decide which lanes apply
 
